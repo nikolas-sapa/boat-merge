@@ -235,6 +235,46 @@ export async function computeMerge(
 }
 
 /**
+ * Operator resolution for conflicted paths. A merge that needs a human (or a
+ * policy) decision records that decision HERE, deterministically: pass a map
+ * of path -> action. The result is a NEW report; the original conflicts stay
+ * in the summary for audit, and each resolved path's action is applied.
+ *
+ * This is not an automatic resolver — it is the API boundary between
+ * "the engine cannot decide" and "the operator decided, here is the record".
+ */
+export function resolveConflicts(
+  report: MergeReport,
+  resolutions: Record<string, "take-a" | "take-b" | "delete">,
+): MergeReport {
+  const files = report.files.map((f) => ({ ...f }));
+  const byPath = new Map(files.map((f) => [f.path, f]));
+  const resolved: string[] = [];
+  for (const [path, action] of Object.entries(resolutions)) {
+    const file = byPath.get(path);
+    if (!file) {
+      throw new Error(`resolution for unknown path: ${path}`);
+    }
+    if (file.action !== "conflict") {
+      throw new Error(`path is not conflicted, refusing to resolve: ${path}`);
+    }
+    file.action = action;
+    resolved.push(path);
+  }
+  // Every conflicted path must be resolved, or the report stays conflicted.
+  const allResolved = report.conflicts.every((c) => resolved.includes(c.path));
+  return {
+    ...report,
+    files,
+    summary: {
+      ...report.summary,
+      clean: allResolved,
+      resolvedConflicts: resolved.length,
+    },
+  };
+}
+
+/**
  * Materialize a computed merge into a target store. Fail-closed: refuses to
  * write a conflicted merge unless `allowConflicts` is set. Conflicted text
  * files are written with git-style markers; every conflict's full base/a/b

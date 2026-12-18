@@ -13,7 +13,7 @@ import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { computeMerge, applyMerge } from "../src/engine.js";
+import { computeMerge, applyMerge, resolveConflicts } from "../src/engine.js";
 import { LocalFsStore } from "../src/store.js";
 import { runLocalVerification } from "../src/verifier.js";
 
@@ -25,9 +25,20 @@ async function run(policy: "diff3" | "take-a" | "take-b"): Promise<{ conflicts: 
   const a = new LocalFsStore(join(fixtureRoot, "branch-a"), "branch-a");
   const b = new LocalFsStore(join(fixtureRoot, "branch-b"), "branch-b");
   const report = await computeMerge(base, a, b, { policy });
+  // Resolve the fixture's structural conflicts (add/add + delete-vs-edit) the
+  // same way for the diff3 policy, so the comparison isolates the shared-file
+  // merge behavior, which is what this table is about. Under the naive LWW
+  // policies there are no conflicts BY CONSTRUCTION — that is the point.
+  const resolved =
+    policy === "diff3"
+      ? resolveConflicts(report, {
+          "src/format/pretty.ts": "take-a",
+          "src/legacy/legacy-format.ts": "delete",
+        })
+      : report;
   const outDir = await mkdtemp(join(tmpdir(), `boat-merge-proof-`));
   await cp(join(fixtureRoot, "base"), outDir, { recursive: true });
-  await applyMerge(report, base, { a, b }, new LocalFsStore(outDir, "merged"));
+  await applyMerge(resolved, base, { a, b }, new LocalFsStore(outDir, "merged"));
   const v = await runLocalVerification({ cwd: outDir, command: "npm test" });
   const failures = [...v.outputTail.matchAll(/ℹ fail (\d+)/g)].map((m) => m[1]).pop() ?? "?";
   await rm(outDir, { recursive: true, force: true });

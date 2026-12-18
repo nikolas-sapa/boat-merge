@@ -13,7 +13,7 @@ import { cp, mkdir, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 
 import { BoatSandboxStore, BoatSnapshotStore, assertLiveUnlocked, boatForkArgs } from "./boat-store.js";
-import { computeMerge, applyMerge } from "./engine.js";
+import { computeMerge, applyMerge, resolveConflicts } from "./engine.js";
 import { digestBranchNdjson, buildInjectionPrompt } from "./conversations.js";
 import { LocalFsStore } from "./store.js";
 import { gateMerge, runLocalVerification, runBoatVerification } from "./verifier.js";
@@ -65,17 +65,27 @@ async function cmdMerge(args: Args): Promise<number> {
   const b = new LocalFsStore(resolve(bDir), "branch-b");
   const out = new LocalFsStore(resolve(outDir), "merged");
 
-  const report = await computeMerge(base, a, b, { policy: "diff3" });
+  const rawReport = await computeMerge(base, a, b, { policy: "diff3" });
   const reportPath = String(args.report ?? join(outDir, "merge-report.json"));
+
+  // Operator resolution hook: --resolutions <file> maps conflicted paths to
+  // "take-a" | "take-b" | "delete". The resolved report is what gets applied.
+  let report = rawReport;
+  if (rawReport.summary.conflicts > 0 && typeof args.resolutions === "string") {
+    const { readFileSync } = await import("node:fs");
+    const resolutions = JSON.parse(readFileSync(args.resolutions, "utf8")) as Record<string, string>;
+    report = resolveConflicts(rawReport, resolutions as Record<string, "take-a" | "take-b" | "delete">);
+    console.log(`resolutions applied: ${Object.keys(resolutions).length} path(s)`);
+  }
   await mkdir(outDir, { recursive: true });
   await writeFile(reportPath, JSON.stringify(report, null, 2));
 
-  if (!report.summary.clean && !args["allow-conflicts"]) {
+  if (!report.summary.clean) {
     console.error(
-      `merge has ${report.summary.conflicts} conflict(s): ${report.conflicts.map((c) => c.path).join(", ")}`,
+      `merge has unresolved conflicts: ${report.conflicts.map((c) => c.path).join(", ")}`,
     );
     console.error(`report: ${reportPath}`);
-    console.error("refusing to apply (fail-closed). Pass --allow-conflicts to write markers + side files.");
+    console.error("refusing to apply (fail-closed). Resolve via --resolutions <file> or use the raw report knowingly.");
     return 1;
   }
 
@@ -83,10 +93,8 @@ async function cmdMerge(args: Args): Promise<number> {
   // Boat, a new fork; locally, a copy of the base tree). Seed it, then apply.
   await cp(resolve(baseDir), resolve(outDir), { recursive: true });
 
-  const { applied, conflicts } = await applyMerge(report, base, { a, b }, out, {
-    allowConflicts: args["allow-conflicts"] === true,
-  });
-  console.log(`applied ${applied} file(s), ${conflicts} conflict file(s) -> ${outDir}`);
+  const { applied } = await applyMerge(report, base, { a, b }, out, { allowConflicts: false });
+  console.log(`applied ${applied} change(s) -> ${outDir}`);
   console.log(`report: ${reportPath}`);
 
   if (typeof args.verify === "string") {

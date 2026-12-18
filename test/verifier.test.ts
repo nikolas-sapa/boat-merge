@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { computeMerge, applyMerge } from "../src/engine.js";
+import { computeMerge, applyMerge, resolveConflicts } from "../src/engine.js";
 import { LocalFsStore } from "../src/store.js";
 import { runLocalVerification, gateMerge } from "../src/verifier.js";
 
@@ -18,7 +18,13 @@ test("verifier REJECTS a merged result whose test suite fails (sabotaged hunk)",
   const base = new LocalFsStore(join(fixtureRoot, "base"), "base");
   const a = new LocalFsStore(join(fixtureRoot, "branch-a"), "branch-a");
   const b = new LocalFsStore(join(fixtureRoot, "branch-b"), "branch-b");
-  const report = await computeMerge(base, a, b);
+  const rawReport = await computeMerge(base, a, b);
+  // Resolve the fixture's structural conflicts (add/add + delete-modify)
+  // exactly as the operator flow does; the sabotage below is separate.
+  const report = resolveConflicts(rawReport, {
+    "src/format/pretty.ts": "take-a",
+    "src/legacy/legacy-format.ts": "delete",
+  });
   assert.equal(report.summary.clean, true);
 
   const outDir = await mkdtemp(join(tmpdir(), "boat-merge-verify-"));
@@ -27,11 +33,10 @@ test("verifier REJECTS a merged result whose test suite fails (sabotaged hunk)",
     await applyMerge(report, base, { a, b }, new LocalFsStore(outDir, "merged"));
     // Sabotage: quietly break branch A's feature in the merged result —
     // exactly the failure mode a sloppy applier could produce.
-    const pipelinePath = join(outDir, "src", "pipeline.js");
-    const broken = (await import("node:fs/promises")).readFile(pipelinePath, "utf8").then((t) =>
-      t.replace("return `${upper(s)}!`;", 'return `${upper(s)}`;'),
-    );
-    await writeFile(pipelinePath, await broken);
+    const pipelinePath = join(outDir, "src", "pipeline.ts");
+    const original = await (await import("node:fs/promises")).readFile(pipelinePath, "utf8");
+    assert.match(original, /toUpperCase\(\)\}!/, "merged pipeline should carry A's exclamatory");
+    await writeFile(pipelinePath, original.replace("}!`;", "}`;"));
 
     const v = await runLocalVerification({ cwd: outDir, command: "npm test", timeoutMs: 120_000 });
     assert.equal(v.verdict, "fail");

@@ -100,13 +100,17 @@ So the reconciler does what is honest: it parses each branch's event stream (`bo
 
 ## 3. The fixture
 
-`test/fixtures/app/` — a tiny zero-dependency ESM library ("textstats") with base + two branches:
+`test/fixtures/app/` — a 20+ file TypeScript project ("textstats": stats/text/util packages, transform registry, config, version, legacy module), run by Node's native type stripping (no build step inside the sandbox):
 
-- **Branch A (feature X, "shout")**: adds `exclaim` to the shared `src/pipeline.js` (top region), adds `src/shout.js` + `test/shout.test.js`, documents the feature in `README.md` (Transforms section).
-- **Branch B (feature Y, "echo")**: adds `repeat` to the SAME `src/pipeline.js` (bottom region — same shared file, different hunks), adds `src/repeat.js` + `test/repeat.test.js`, documents in `README.md` (Examples section).
-- The merged tree must pass all 8 tests (4 base + 2 A + 2 B). Any policy that takes one branch's shared files loses the other's feature and its tests fail.
+- **Shared-file edits on both branches, different hunks** (3 files, clean three-way merge): `src/pipeline.ts` (A adds `exclamatory` top region, B adds `summarize` bottom region), `src/config.ts` (A extends defaults, B extends limits), `src/version.ts` (A changelog entry, B build-channel const).
+- **add/add, legit conflict case**: `src/format/pretty.ts` — two honest, different printers. The engine cannot decide; the fixture records a resolution (A's aligned variant wins; the CLI consumes its stable width).
+- **delete-vs-edit**: `src/legacy/legacy-format.ts` — B deletes the deprecated module, A edits it. Resolution recorded: deletion wins.
+- **binary changed identically**: `assets/banner.bin` — both branches write the same v2 bytes; merges clean.
+- **Non-overlapping adds (5+)**: `src/text/shout.ts` + test (A), `src/util/memoize.ts` (A), `src/text/echo.ts` + test (B), `src/util/rate-limit.ts` (B), plus branch tests.
 
-Proven (see §5 for exact commands): diff3 merge → 8/8 green; naive take-a → 1 failing; naive take-b → 1 failing. Both naive baselines report ZERO conflicts — they look fine. That is the artifact's one-line argument: without a real merge and a real verifier, broken state ships looking clean.
+Resolution mechanics: `resolveConflicts(report, {path: "take-a"|"take-b"|"delete"})` returns a NEW report with the decision recorded (`report.resolutions`), refuses unknown/non-conflicted paths, and only reports clean when EVERY conflict carries a recorded decision. The CLI takes `--resolutions <file>`. This is the API boundary between "the engine cannot decide" and "the operator decided, here is the record" — not an automatic resolver.
+
+Proven (§5 for exact commands): resolved diff3 merge → 22/22 green; naive take-a → fail; naive take-b → fail. Both naive baselines report ZERO conflicts — they look fine. That is the artifact's one-line argument: without a real merge and a real verifier, broken state ships looking clean.
 
 ## 4. Live-spike plan (the ONLY phase that touches Boat)
 
@@ -165,7 +169,7 @@ node dist/src/cli.js merge --base test/fixtures/app/base \
                                 # → MERGE ACCEPTED: clean report + verification passed.
 ```
 
-Test coverage map: `test/diff3.test.ts` (13 line-level cases: every clean and conflict class), `test/engine.test.ts` (9 tree-level: every status, fail-closed apply, conflict side-files, LWW baselines), `test/e2e.test.ts` (6: fixture green, 8-test count, both LWW reds, report serializable, CLI spawn e2e), `test/verifier.test.ts` (3: sabotage rejected, bad command fails, unclean report rejected pre-command), `test/conversations.test.ts` (6: documented NDJSON shapes, malformed-line surfacing, digest, injection prompt), `test/boat-store.test.ts` (8: arg builders match the CLI reference, tree/ls parsers, GATE refuses on the real captured blocked output, GATE passes on canStart).
+Test coverage map: `test/diff3.test.ts` (13 line-level cases: every clean and conflict class), `test/engine.test.ts` (9 tree-level: every status, fail-closed apply, conflict side-files, LWW baselines), `test/e2e.test.ts` (6: fixture conflict structure, resolution mechanics, merged 22/22 green, both LWW reds, CLI spawn e2e with resolutions), `test/verifier.test.ts` (3: sabotage rejected, bad command fails, unclean report rejected pre-command), `test/conversations.test.ts` (6: documented NDJSON shapes, malformed-line surfacing, digest, injection prompt), `test/boat-store.test.ts` (8: arg builders match the CLI reference, tree/ls parsers, GATE refuses on the real captured blocked output, GATE passes on canStart). Fixture drill classes: 3 shared files with two-sided different-hunk edits, add/add, delete-vs-edit, identical binary change, 5+ non-overlapping adds.
 
 ## 6. Doc pages used (all read 2026-12-17/18 via https://r.jina.ai/)
 

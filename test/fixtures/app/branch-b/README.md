@@ -1,18 +1,15 @@
 # textstats
 
-Tiny text-transform library used as the boat-merge fixture.
+A small TypeScript text/statistics library used as the boat-merge fixture.
 
-## Transforms
+## Modules
 
-- `upper`, `lower`, `countWords`, `trimAll` — base.
+- `pipeline` — transform registry (upper, lower)
+- `stats` — mean, median, mode, variance, stddev, range
+- `text` — slug, truncate, words, count, wrap
+- `util` — clamp, deep-clone, is-object, sum
+- `legacy` — deprecated v1 export path
 
-## Examples
+## Notes
 
-```js
-upper("hello"); // "HELLO"
-echo("boom");   // "boom boom" (branch B, feature Y)
-```
-
-## API notes
-
-Pass strings; returns strings. No dependencies.
+Pass strings in; get strings or numbers out. No runtime dependencies.

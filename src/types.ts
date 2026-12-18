@@ -99,12 +99,17 @@ export type MergeReport = {
   policy: "diff3" | "take-a" | "take-b";
   files: FileReport[];
   conflicts: Conflict[];
+  /** Operator decisions applied via resolveConflicts (audit trail, not automation). */
+  resolutions?: Array<{ path: string; resolution: "take-a" | "take-b" | "delete" }>;
   summary: {
     files: number;
     unchanged: number;
     merged: number;
     conflicts: number;
-    clean: boolean; // conflicts.length === 0
+    /** True when every conflict is resolved (by the engine OR by a recorded resolution). */
+    clean: boolean;
+    /** Number of conflicts closed by a recorded operator resolution. */
+    resolvedConflicts?: number;
   };
 };
 
