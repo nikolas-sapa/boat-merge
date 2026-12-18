@@ -1,0 +1,21 @@
+{
+  "name": "boat-merge",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "The missing half of fork: three-way merge of diverged Boat sandbox snapshots, with conversation reconciliation and clean-fork verification",
+  "scripts": {
+    "build": "tsc",
+    "test": "npm run build && node --test dist/test/",
+    "typecheck": "tsc --noEmit",
+    "merge": "node dist/src/cli.js"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "license": "MIT",
+  "devDependencies": {
+    "@types/node": "24.10.1",
+    "typescript": "5.9.3"
+  }
+}

@@ -1,0 +1,11 @@
+{
+  "name": "textstats",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Fixture repo for boat-merge: a tiny text-transform library. Base snapshot tree.",
+  "scripts": {
+    "test": "node --test test/"
+  },
+  "license": "MIT"
+}
