@@ -12,7 +12,8 @@
 import { cp, mkdir, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 
-import { BoatSandboxStore, BoatSnapshotStore, assertLiveUnlocked, boatForkArgs } from "./boat-store.js";
+import { BoatSandboxStore, assertLiveUnlocked, forkSandbox, pullBaseStore, runBoat } from "./boat-store.js";
+import type { SnapshotStore } from "./types.js";
 import { computeMerge, applyMerge, resolveConflicts } from "./engine.js";
 import { digestBranchNdjson, buildInjectionPrompt } from "./conversations.js";
 import { LocalFsStore } from "./store.js";
@@ -125,9 +126,7 @@ async function cmdBoatMerge(args: Args): Promise<number> {
   }
 
   // GATE (docs /limits, /cli-reference#boat-limits): nothing below this line
-  // may run until `boat limits --json` reports canStart. While the account is
-  // blocked (subscription_required, captured live 2026-12-17) this returns 3
-  // and NOTHING spends: no fork, no exec, no files command.
+  // may run until `boat limits --json` reports canStart.
   try {
     const state = await assertLiveUnlocked();
     console.log(`live gate passed (canStart=${state.canStart})`);
@@ -136,53 +135,48 @@ async function cmdBoatMerge(args: Args): Promise<number> {
     return 3;
   }
 
-  // Everything below is the live-spike execution path (DESIGN.md §4). It is
-  // written now, but every boat CLI wire format it depends on carries an
-  // UNVERIFIED marker and a spike item id; expect to adjust parsing after
-  // B-1/FS-4/FS-5 capture real output.
-  const { execFile } = await import("node:child_process");
-  const { promisify } = await import("node:util");
-  const run = promisify(execFile);
+  // WIRE FORMATS: MEASURED 2026-12-22 (FS/V/B-1 spikes). See boat-store.ts
+  // header for the pinned shapes. E-1..E-4 drill scripts: scripts/e-drills.ts.
+  const stopAllowed = args["allow-stop"] === true;
 
-  // 1. EXACT base snapshot (docs /snapshots/resume-and-fork: a fork of a
-  //    running sandbox uses the last background snapshot and can miss the
-  //    last ~60s of writes; --exact closes the gap).
-  await run("boat", ["snapshot", baseSandbox, "boat-merge-base", "--exact", "--json"]);
-  const listed = await run("boat", ["snapshots", baseSandbox, "--json"]);
-  // UNVERIFIED (FS-4): snapshots --json entry field names. Expect {id, name, ...}.
-  const snaps = JSON.parse(listed.stdout) as Array<{ id?: string; name?: string }> | { snapshots?: Array<{ id?: string; name?: string }> };
-  const snapList = Array.isArray(snaps) ? snaps : (snaps.snapshots ?? []);
-  const baseSnap = snapList.find((s) => s.name === "boat-merge-base");
-  if (!baseSnap?.id) {
-    console.error("could not resolve the exact base snapshot id (spike item FS-4)");
+  // 1. Base tree: exact, via snapshot pull (NOT `snapshot tree` — it 500s;
+  //    platform bug, measured 3x on 2026-12-22). Enforces the B-1 procedure:
+  //    stopped AND lastSnapshotStatus==="completed" before anything forks.
+  let base: SnapshotStore;
+  try {
+    base = await pullBaseStore(baseSandbox, { remoteRoot: fixtureRoot, stopAllowed });
+  } catch (err) {
+    console.error((err as Error).message);
     return 3;
   }
-  const base = new BoatSnapshotStore(baseSnap.id);
 
   // 2. Branch trees off the fork sandboxes' live disks.
   const a = new BoatSandboxStore(aSandbox, { remoteRoot: fixtureRoot });
   const b = new BoatSandboxStore(bSandbox, { remoteRoot: fixtureRoot });
-  const report = await computeMerge(base, a, b, { policy: "diff3" });
+  const rawReport = await computeMerge(base, a, b, { policy: "diff3" });
 
+  // 3. Operator resolution for structural conflicts (add/add, delete-modify).
+  let report = rawReport;
+  if (rawReport.summary.conflicts > 0 && typeof args.resolutions === "string") {
+    const { readFileSync } = await import("node:fs");
+    const resolutions = JSON.parse(readFileSync(args.resolutions, "utf8")) as Record<string, string>;
+    report = resolveConflicts(rawReport, resolutions as Record<string, "take-a" | "take-b" | "delete">);
+    console.log(`resolutions applied: ${Object.keys(resolutions).length} path(s)`);
+  }
   if (!report.summary.clean) {
-    console.error(`merge has ${report.summary.conflicts} conflict(s): ${report.conflicts.map((c) => c.path).join(", ")}`);
-    console.error("MERGE REJECTED: conflicts-present (fail-closed; nothing was written)");
+    console.error(`merge has unresolved conflicts: ${report.conflicts.map((c) => c.path).join(", ")}`);
+    console.error("MERGE REJECTED: conflicts-present (fail-closed; nothing was written). Resolve via --resolutions.");
     return 1;
   }
 
-  // 3. Fresh fork of the base as the merged result (docs /snapshots/resume-and-fork).
-  const forked = await run("boat", boatForkArgs(baseSandbox, ttl));
-  // UNVERIFIED (spike item B-2): fork --json output field for the new sandbox id.
-  const forkObj = JSON.parse(forked.stdout) as { id?: string; sandboxId?: string };
-  const mergedId = forkObj.id ?? forkObj.sandboxId;
-  if (!mergedId) {
-    console.error("could not resolve the merged fork id (spike item B-2)");
-    return 3;
-  }
+  // 4. Merged result = a fresh fork of the (stopped, snapshot-completed) base
+  //    sandbox — byte-exact per B-1, written into with files put (FS-2).
+  const mergedId = await forkSandbox(baseSandbox, { ttlSecs: ttl });
+  console.log(`merged fork: ${mergedId}`);
   const target = new BoatSandboxStore(mergedId, { remoteRoot: fixtureRoot });
   await applyMerge(report, base, { a, b }, target);
 
-  // 4. Verify in the merged sandbox (docs /cli-reference#boat-exec-id-command-).
+  // 5. Verify in the merged sandbox. exitCode authoritative (V-1 measured).
   const verification = await runBoatVerification(mergedId, {
     command: verifyCmd,
     remoteCwd: fixtureRoot,
@@ -194,25 +188,22 @@ async function cmdBoatMerge(args: Args): Promise<number> {
   );
   if (verification.outputTail) console.log(verification.outputTail.trim().split("\n").slice(-8).join("\n"));
 
-  // 5. Conversation digests + injection prompt for the merged sandbox's new
+  // 6. Conversation digests + injection prompt for the merged sandbox's new
   //    conversation (docs /integrated-agents/conversations). Summary
   //    injection, not memory merge — the prompt says so itself.
-  const digestA = digestBranchNdjson((await run("boat", ["events", aSandbox, "--json"])).stdout, "A");
-  const digestB = digestBranchNdjson((await run("boat", ["events", bSandbox, "--json"])).stdout, "B");
+  const digestA = digestBranchNdjson((await runBoat({ bin: "boat", args: ["events", aSandbox, "--json"] }, 60_000)), "A");
+  const digestB = digestBranchNdjson((await runBoat({ bin: "boat", args: ["events", bSandbox, "--json"] }, 60_000)), "B");
   const injection = buildInjectionPrompt(
     { a: digestA, b: digestB },
     { files: report.summary.files, merged: report.summary.merged, conflicts: report.summary.conflicts, clean: report.summary.clean },
   );
   const promptPath = "boat-merge-injection-prompt.md";
-  await (await import("node:fs/promises")).writeFile(promptPath, injection);
+  await writeFile(promptPath, injection);
+  console.log(`branch A: ${digestA.toolCalls.map((t) => `${t.name}x${t.count}`).join(", ") || "no tools"}, testStatus=${digestA.testStatus}`);
+  console.log(`branch B: ${digestB.toolCalls.map((t) => `${t.name}x${t.count}`).join(", ") || "no tools"}, testStatus=${digestB.testStatus}`);
+  console.log(`injection prompt written to ${promptPath}; send with: boat prompt ${mergedId} --new "$(cat ${promptPath})"`);
   console.log(
-    `branch A: ${digestA.toolCalls.map((t) => `${t.name}×${t.count}`).join(", ") || "no tools"}, testStatus=${digestA.testStatus}`,
-  );
-  console.log(
-    `branch B: ${digestB.toolCalls.map((t) => `${t.name}×${t.count}`).join(", ") || "no tools"}, testStatus=${digestB.testStatus}`,
-  );
-  console.log(
-    `injection prompt written to ${promptPath}; send with: boat prompt ${mergedId} --new "$(cat ${promptPath})"`,
+    `teardown note: stopped sandboxes bill at 0.5x until archiveAfter — delete finished forks (boat delete ${mergedId}) when done.`,
   );
 
   if (!gate.accept) {

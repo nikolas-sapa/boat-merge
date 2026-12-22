@@ -5,7 +5,7 @@
   "type": "module",
   "description": "The missing half of fork: three-way merge of diverged Boat sandbox snapshots, with conversation reconciliation and clean-fork verification",
   "scripts": {
-    "build": "tsc",
+    "build": "node scripts/clean-dist.mjs && tsc",
     "test": "npm run build && node --test dist/test/",
     "typecheck": "tsc --noEmit",
     "merge": "node dist/src/cli.js"

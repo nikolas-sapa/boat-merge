@@ -4,7 +4,7 @@
 
 `boat fork` copies a sandbox so two agents can diverge from one machine ([fork docs](https://docs.boat.dev/snapshots/resume-and-fork)). But when both branches did real work, there is no way back to ONE machine. boat-merge takes the base snapshot and the two fork trees, computes a real three-way merge (content-level diff3 for text, structured conflicts for the rest), writes the result into a **fresh fork of the base**, injects a digest of both branches' conversations into a new conversation, and — the part that makes it trustworthy — **runs the merged tree's own test suite and REJECTS the merge if the tests fail**. No self-reported success anywhere.
 
-> **Status: prototype, live measurements pending Boat subscription.** All merge/verifier logic is committed and testable today against directory trees (46/46 tests). The Boat-side store, verifier, and CLI path are written and gated — implemented against the public docs, unit-tested at the pure-function level, not yet executed on a real sandbox. Live-spike plan and cost estimate: DESIGN.md.
+> **Status: prototype — merge/verifier logic local-green, wire formats MEASURED live (2026-12-22), end-to-end drills pending an agent provider.** All merge/verifier logic is committed and testable against directory trees (55/55 tests). The FS/V/B-1 spikes ran live (gifted box_20): every CLI wire format boat-merge depends on is measured and pinned by unit tests; `boat snapshot tree` turned out to 500 (platform bug) and is routed around. What remains: the E-1..E-4 drills on real sandboxes with real agent conversations (`scripts/e-drills.ts`, ready to run, double-gated) once the agent provider is configured. DESIGN.md has the full spike ledger.
 
 ## The one-table argument
 
@@ -68,14 +68,16 @@ The merged tree passes all 22 test cases (17 base + 3 from A + 2 from B). The su
 
 ## What is proven locally vs what needs Boat
 
-| Proven locally (46 tests, zero Boat spend) | Needs the live spike (DESIGN.md) |
+| Proven locally (55 tests) / measured live (2026-12-22) | Still needs Boat (E-drills) |
 | --- | --- |
-| diff3 line merge, every conflict class | `boat snapshot tree/pull` real output shapes (FS-4) |
-| tree statuses: add/add, delete/modify, binary, modify/modify | `boat files get/put` argument forms (FS-1, FS-2) |
-| 20+ file fixture e2e: merge green (22/22), LWW baselines red | fork fidelity + stopped-fork completeness (B-1, B-2) |
-| verifier rejection (sabotaged hunk → REJECTED) | `boat exec` exit-code surface in --json (V-1) |
-| conversation digest on documented events NDJSON shape | real `boat events` NDJSON from two live conversations |
-| live gate refuses while `boat limits` says `subscription_required` | prompt injection into a real merged sandbox |
+| diff3 line merge, every conflict class | real conversations + merge in E-1 |
+| tree statuses: add/add, delete/modify, binary, modify/modify | E-2 conflict drill on live branches |
+| 20+ file fixture e2e: merge green (22/22), LWW baselines red | E-3 injection drill on a merged sandbox |
+| verifier rejection (sabotaged hunk → REJECTED) | E-4 rejection drill on a merged sandbox |
+| conversation digest on documented events NDJSON shape | real `boat events` NDJSON from live conversations |
+| wire formats measured: exec/ls/get/put/pull/latest (V-1, FS-1..FS-5) | agent provider configured on the dashboard (pending) |
+| B-1 fork fidelity + pending-stop data-loss window: measured, wait enforced in code | — |
+| `snapshot tree` 500 bug: measured, routed around (full pull instead) | — |
 
 ## Layout
 
@@ -83,13 +85,15 @@ The merged tree passes all 22 test cases (17 base + 3 from A + 2 from B). The su
 src/diff3.ts          line-level three-way merge, self-implemented (justified inline)
 src/engine.ts         tree-level merge: statuses, policies, resolutions, fail-closed applier
 src/store.ts          SnapshotStore + LocalFsStore (what all local tests use)
-src/boat-store.ts     BoatStore over the boat CLI — WRITTEN, GATED, NOT EXECUTED
+src/boat-store.ts     BoatStore over the boat CLI — measured wire formats (2026-12-22), gated
+src/wire-args.ts      argv builders for every measured CLI call
 src/verifier.ts       local + boat verifiers; reject on test failure, no self-report
 src/conversations.ts  events NDJSON parse -> per-branch digest -> injection prompt
 src/cli.ts            `merge` (local) and `boat-merge` (live, gated)
 test/                 46 tests: engine units, fixture e2e, verifier rejection, events, gate
 test/fixtures/app/    the fixture: base + branch A + branch B, 20+ file TS project
 scripts/lww-proof.ts  prints the green/red table
+scripts/e-drills.ts   E-1..E-4 live drills, ready to run (double-gated, deletes its own boxes)
 scripts/endcard.ts    renders docs/endcard-blue-boats-text.png (1920x1080, stdlib only)
 docs/                 x-launch-copy.md (draft, unposted), demo-storyboard.md, endcard PNG
 DESIGN.md             architecture, live-spike plan, cost estimate, doc citations
@@ -99,7 +103,7 @@ DESIGN.md             architecture, live-spike plan, cost estimate, doc citation
 
 ```sh
 npm install        # typescript + @types/node only; zero runtime dependencies
-npm test           # builds and runs the suite (46 tests)
+npm test           # builds and runs the suite (55 tests)
 node dist/scripts/lww-proof.js
 node scripts/endcard.ts docs/endcard-blue-boats-text.png   # regenerate the end card
 ```

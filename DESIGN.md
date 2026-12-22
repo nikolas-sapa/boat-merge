@@ -53,9 +53,11 @@ One interface, two implementations:
   - `BoatSandboxStore` (a live sandbox disk): `boat files ls|get|put|rm` ([/cli-reference](https://docs.boat.dev/cli-reference), section "files"). 
   - `BoatSnapshotStore` (an exact snapshot): `boat snapshot tree <id>` for listings and `boat snapshot pull <id> -o DIR --path <path>` per file ([/cli-reference#boat-snapshot-latest|tree|pull](https://docs.boat.dev/cli-reference); the page notes pull "works while the sandbox is stopped" and reassembles under `home_user/`).
 
-**File-fidelity decision (the fork-fidelity trap).** The fork docs state: "A fork of a **running** sandbox uses its last background snapshot. Writes from the last minute or so can be missing from the fork. For an exact copy, save a saved snapshot first" ([/snapshots/resume-and-fork](https://docs.boat.dev/snapshots/resume-and-fork)). boat-merge therefore reads the BASE from an exact named snapshot (`boat snapshot <id> <name> --exact`), never from a running sandbox's live disk, and forks branches from that snapshot moment. Branch trees are read from the fork sandboxes' live disks (they are the work). Skipping this rule would make the base→branch diffs silently wrong by up to ~60s of writes.
+**File-fidelity (MEASURED 2026-12-22, B-1 spike).** The docs' warning is real: a fork of a RUNNING sandbox carried a write made ~90s before the fork but MISSED one made <5s before — the ~1 min background-snapshot gap exists. Worse, the spike found a data-loss window: forking after `boat stop` while the stop operation is still PENDING yields the PREVIOUS snapshot (~12s of writes lost in the first stopped-fork attempt; after the stop's snapshot completed, the re-fork carried the sentinel). The enforced invariant, in code (`ensureStoppedWithCompletedSnapshot`): stop → poll `boat info <id> --json` until `sandbox.state==="stopped"` AND `lastSnapshotStatus==="completed"` → only then fork. boat-merge refuses to fork from a running sandbox without an explicit `--allow-stop`.
 
-**Transfer choice.** Per-file `boat files put` for the applier (the docs promise "replaces the file on the sandbox at once, keeps its permissions", any size) instead of `boat push` (which filters by git-tracked files — wrong semantics for a merged tree) or `boat scp` (works, but no permission guarantee documented). Bulk alternative: stage locally, `boat scp -r`. Spike item FS-6.
+**Transfer choice (MEASURED, FS-1..FS-3).** `boat files get` writes to a LOCAL FILE and prints JSON metadata (`{bytes, endToEnd, id, local, path}`) — the parser reads the staged file and fail-closes on any size mismatch. `boat files put <id> <local> <remote> --json` confirms `{bytes,...}`, roundtrip byte-exact. `boat snapshot pull --json` reports `{homeDir, ...}` and reassembles at `DIR/home_user/<relpath>` — the base tree is served from a full pull via LocalFsStore, no fork needed for reading. `boat files ls --json` returns `{files:[{isDir,isSymlink,mode,modifiedAt,name,path,size}], path, success, truncated}`; the parser keeps regular files only and REFUSES on `truncated:true` (never merge on a partial tree).
+
+**Known platform bug (measured 2026-12-22, reproducible 3×):** `boat snapshot tree` returns 500 Internal Server Error on BOTH sandbox id and snapshot id. It is removed from the happy path; base listing uses the full snapshot pull instead (or `files ls` on a fork). `boat snapshot latest <id> --json` works and is used to resolve the snapshot id.
 
 ### 2.2 Merge engine
 
@@ -88,7 +90,9 @@ Content level: `src/diff3.ts`, self-implemented (justification in the file heade
 
 ### 2.4 Verifier
 
-`runLocalVerification`: spawn `bash -lc "<cmd>"` in the merged dir, judge by exit code. `runBoatVerification` [UNVERIFIED]: `boat exec <mergedId> --cwd <dir> --timeout 600 bash -lc "<cmd>"` ([/cli-reference#boat-exec-id-command-](https://docs.boat.dev/cli-reference)) — same rule, same judgment. `gateMerge` accepts only clean-report AND pass-verdict; anything else is REJECTED with a machine-readable reason. One live-caught bug worth flagging to reviewers: when the verifier runs nested under `node --test`, the child inherits `NODE_TEST_CONTEXT` and the nested run skips all files and exits 0 — fake green. The verifier strips that variable (verifier.ts, the comment "CRITICAL"). On Boat this specific hazard does not exist, but the class of hazard (environment-dependent verifier) is why the verdict comes from a separate process's exit code, not from the merge engine's own opinion.
+`runLocalVerification`: spawn `bash -lc "<cmd>"` in the merged dir, judge by exit code. `runBoatVerification` [UNVERIFIED]: `boat exec <mergedId> --cwd <dir> --timeout 600 bash -lc "<cmd>"` ([/cli-reference#boat-exec-id-command-](https://docs.boat.dev/cli-reference)) — same rule, same judgment. `gateMerge` accepts only clean-report AND pass-verdict; anything else is REJECTED with a machine-readable reason. `runBoatVerification` parses the measured `boat exec --json` object (V-1 RESOLVED 2026-12-22: exitCode is authoritative — `{commandId, cwd, exitCode, finishedAt, launcherFailed, oomKilled, signal, startedAt, stderr, stderrTruncated, stdout, stdoutTruncated, success, timedOut}`): pass = exitCode 0 && success; timedOut/oomKilled/launcherFailed → rejected; else fail. A CLI-level failure (no JSON, transport) is a rejection, never a pass.
+
+One live-caught bug worth flagging to reviewers: when the verifier runs nested under `node --test`, the child inherits `NODE_TEST_CONTEXT` and the nested run skips all files and exits 0 — fake green. The verifier strips that variable (verifier.ts, the comment "CRITICAL"). On Boat this specific hazard does not exist, but the class of hazard (environment-dependent verifier) is why the verdict comes from a separate process's exit code, not from the merge engine's own opinion.
 
 ### 2.5 Conversation reconciler
 
@@ -112,53 +116,42 @@ Resolution mechanics: `resolveConflicts(report, {path: "take-a"|"take-b"|"delete
 
 Proven (§5 for exact commands): resolved diff3 merge → 22/22 green; naive take-a → fail; naive take-b → fail. Both naive baselines report ZERO conflicts — they look fine. That is the artifact's one-line argument: without a real merge and a real verifier, broken state ships looking clean.
 
-## 4. Live-spike plan (the ONLY phase that touches Boat)
+## 4. Spike results (FS/V/B-1: MEASURED 2026-12-22 by Nikolas, gifted box_20) and the remaining E-drills
 
-Gate, in code and in procedure: **nothing runs until the subscription is active.** The gate is `boat limits --json` → `canStart: true` (`assertLiveUnlocked`, unit-tested against the live-captured blocked output). Live on 2026-12-17 the account returned `"blockedReason":"subscription_required","canStart":false`; `boat fork/exec/files/prompt` were not executed at all during this build.
+### Measured (2026-12-22) — wired into code and pinned by tests
 
-### Pre-flight (read-only, allowed even now)
+| item | result | where in code |
+| --- | --- | --- |
+| V-1 exec wire | `boat exec <id> --json` → one JSON object; **exitCode authoritative**; also `success`, `timedOut`, `oomKilled`, `launcherFailed`, stdout/stderr + truncated flags | `parseBoatExec`, `runBoatVerification` |
+| FS-1 files get | writes to a LOCAL FILE; stdout is metadata `{bytes, endToEnd, id, local, path}`; NOT stdout bytes | `BoatSandboxStore.readFile` (staged cwd, reads `local`, fail-closed size check) |
+| FS-2 files put | `<id> <local> <remote> --json` → `{bytes, ...}`; roundtrip byte-exact | `BoatSandboxStore.writeFile` (confirms `bytes`) |
+| FS-3 snapshot pull | `--json` → `{dockerDir, homeDir, layers, outputDir, pruned, skippedSymlinks, snapshotId}`; file at `DIR/home_user/<relpath>` | `parseBoatSnapshotPull`, `pullBaseStore` |
+| FS-5 files ls | `{files:[{isDir, isSymlink, mode, modifiedAt, name, path, size}], path, success, truncated}` | `parseBoatFilesLs` (regular files only; refuses `truncated:true`) |
+| FS-4 snapshot tree | **500 Internal Server Error on BOTH sandbox id and snapshot id — platform bug, reproducible 3×.** Removed from the happy path. `boat snapshot latest --json` works (full snapshot object) | `pullBaseStore` uses latest+full pull |
+| B-1 fork fidelity | running-fork gap real (write ~90s before fork present; <5s before → MISSING). **Data-loss window:** fork while stop is still pending yields the PREVIOUS snapshot (~12s lost, first stopped-fork attempt) | `ensureStoppedWithCompletedSnapshot`: stop → poll `info --json` until `state==="stopped"` AND `lastSnapshotStatus==="completed"` → then fork; refuses running sandboxes without `--allow-stop` |
+| cost observation | stop response shows `billingMultiplier 0.5` — stopped sandboxes still bill at half rate until archiveAfter (TTL end) | teardown discipline + cost model below |
 
-- P-1 [DONE] `boat --help`, subcommand `--help` for fork/files/exec/events/snapshot — surface confirmed.
-- P-2 [DONE] `boat limits --json` — captured; blocked; trial limits (2 sandboxes, 5/25/75 starts per min/hour/day).
+### E-drills (READY TO RUN — blocked only on the agent provider being configured on the dashboard)
 
-### Spike items (in order; each blocks the next)
+`scripts/e-drills.ts` (`node dist/scripts/e-drills.js <e1|e2|e3|e4> --i-know-this-costs [...args]`). Double gate: `assertLiveUnlocked()` + the explicit cost flag. Each drill creates small boxes (`--ttl 600`), DELETES what it created, and never touches the operator's own sandboxes.
 
-- **B-1 fork fidelity**: create one small sandbox, write a sentinel file, wait 90s, `boat fork`, check the sentinel is MISSING (proving the background-snapshot gap from the docs), then `boat snapshot --exact` + fork from stopped state, check sentinel PRESENT. Decides: does the exact-snapshot base rule bind in practice.
-- **B-2 stopped-fork completeness**: `boat stop`, then `boat fork` — docs say "a fork of a stopped sandbox has everything". Verify the conversation history of a prompted conversation survives into the fork (`boat conversations` in the fork).
-- **FS-1 `boat files get`**: is stdout raw bytes? ([/cli-reference] describes "Any size; a cut connection resumes" without the wire form).
-- **FS-2 `boat files put`**: argument form (local source → sandbox dest vs stdin); permission preservation.
-- **FS-3 `boat snapshot pull --path`**: where does `--path /home/user/app/...` land under `-o DIR` (docs say reassembly under `home_user/`)?
-- **FS-4 `boat snapshot tree` output shape**: JSON or lines; fields. Pin the parser.
-- **FS-5 `boat files ls --json` output shape**: entry field names (path? name?).
-- **FS-6 bulk write**: time `boat files put` per file vs one `boat scp -r` for the fixture tree; pick one, keep the other as fallback.
-- **V-1 `boat exec --json` exit-code field**: confirm the sandbox command's exit status surfaces in --json (or that the CLI process exit code carries it) — the verifier's judgment depends on it.
-- **E-1 full local mirror**: push the fixture base into a small sandbox (`boat push` or `boat files put`), snapshot `--exact`, fork twice, prompt two conversations with the A/B tasks (`boat prompt <id> --new ...`), let them finish, then run the merge. Success bar: the merged sandbox passes the fixture suite via `boat exec`, exit 0, and the report is conflict-free.
-- **E-2 conflict drill**: same, but make both conversations edit the same line; confirm the structured conflict (kind, hunks, side files) round-trips, the CLI exits non-zero, and nothing on the branch sandboxes changed.
-- **E-3 injection drill**: on the merged sandbox, send the generated injection prompt to a NEW conversation (`boat prompt <mergedId> --new`); verify the agent references both digests and does not redo work. Also verify `boat prompt --resume <A-id>` works on the merged machine (both histories present).
-- **E-4 rejection drill**: sabotage one file in the merged sandbox (`boat files put` a broken hunk), rerun verification, confirm REJECTED and that the CLI exit code is non-zero.
+- **E-1 full mirror**: push fixture base → `snapshot --exact` path (stop+wait, B-1) → fork A/B → two fixed small prompts → merge (pull-base + files stores) → fresh fork of the stopped base → apply → `npm test` via `boat exec`. PASS BAR: report clean (recorded resolutions), verifier exit 0.
+- **E-2 conflict drill**: both conversations edit the same `precision` line → PASS BAR: structured modify-modify conflict, exit 1, branches untouched.
+- **E-3 injection drill** (needs E-1's merged id + branch ids): digests → injection prompt → `boat prompt <mergedId> --new`. PASS BAR (read): the new conversation references both digests and does not redo work.
+- **E-4 rejection drill** (needs E-1's merged id): `files put` a sabotaged hunk → PASS BAR: verifier REJECTS (tests-failed), exit non-zero.
 
-### Cost estimate (documented rates, ESTIMATES not measurements)
+### Cost model (updated 2026-12-22 with the measured 0.5× stopped billing)
 
-Machine sizes and rates from [/machines](https://docs.boat.dev/machines): small = $0.018/h (2 vCPU, 4 GB), default = $0.036/h. Fork counts as one start; trial limits 5/min, 25/h, 75/day, 2 active sandboxes (live `boat limits`).
+Documented rates (/machines): small $0.018/h, default $0.036/h. box_20 plan (gifted): 12/60/200 starts per min/hour/day, 100 concurrent, 2,000,000 included seconds ≈ 555 h. **The 0.5× stopped-sandbox multiplier makes teardown discipline a cost item, not a courtesy:** every drill DELETES its boxes when done; a forgotten stopped box burns 0.5 × $0.018/h ≈ $0.009/h until its TTL ends.
 
-Plan (all `small`, `--ttl 600` = 10 min, auto-stopped):
-
-| step | sandboxes | machine-minutes | est. cost |
-| --- | --- | --- | --- |
-| B-1/B-2 fidelity | 3 (base + 2 forks) | 30 | ~$0.009 |
-| E-1/E-2 merge drills | 4 (base + 2 branch forks + merged fork) | 40 | ~$0.012 |
-| E-3/E-4 injection + rejection (reuse E-1 merged fork) | 0 new | 20 | ~$0.006 |
-| headroom / retries ×2 | — | ~60 | ~$0.018 |
-| **total machine time** | | **~150 min** | **~$0.045** |
-
-Starts used: ≤ 12 of the daily 75. AI usage: the two branch conversations and one merged conversation each consume per-prompt model tokens (billed per provider, outside Boat machine cost) — keep prompts small and fixed; E-1..E-4 need ~4 prompts total. If the subscription plan includes VM hours, machine time comes out of the included bucket first (plan tiers in live `boat limits`: box_20 = 2,000,000 included seconds ≈ 555 h). Nothing here approaches it.
+E-1..E-4 estimate: ~6 small sandboxes × 10 min ≈ 60 machine-min ≈ **$0.018** (or free against the included bucket), ≤ 6 of 200 daily starts, plus per-prompt provider AI usage for the 4 drill conversations (small, fixed prompts). All estimates, not measurements; replace with actuals after the drills run.
 
 ## 5. Local evidence (exact commands, run 2026-12-18, macOS arm64, Node v26.11.1)
 
 ```
 npm install                     # 3 packages (typescript, @types/node) — zero runtime deps
 npm run build                   # tsc, clean
-node --test dist/test/          # ℹ tests 46  ℹ pass 46  ℹ fail 0
+node --test dist/test/          # ℹ tests 55  ℹ pass 55  ℹ fail 0
 node dist/scripts/lww-proof.js  # diff3: 0 conflicts, pass, 0 failed
                                 # take-a: 0 conflicts (looks clean), fail, 1 failed
                                 # take-b: 0 conflicts (looks clean), fail, 1 failed
@@ -169,7 +162,7 @@ node dist/src/cli.js merge --base test/fixtures/app/base \
                                 # → MERGE ACCEPTED: clean report + verification passed.
 ```
 
-Test coverage map: `test/diff3.test.ts` (13 line-level cases: every clean and conflict class), `test/engine.test.ts` (9 tree-level: every status, fail-closed apply, conflict side-files, LWW baselines), `test/e2e.test.ts` (6: fixture conflict structure, resolution mechanics, merged 22/22 green, both LWW reds, CLI spawn e2e with resolutions), `test/verifier.test.ts` (3: sabotage rejected, bad command fails, unclean report rejected pre-command), `test/conversations.test.ts` (6: documented NDJSON shapes, malformed-line surfacing, digest, injection prompt), `test/boat-store.test.ts` (8: arg builders match the CLI reference, tree/ls parsers, GATE refuses on the real captured blocked output, GATE passes on canStart). Fixture drill classes: 3 shared files with two-sided different-hunk edits, add/add, delete-vs-edit, identical binary change, 5+ non-overlapping adds.
+Test coverage map: `test/diff3.test.ts` (13 line-level cases: every clean and conflict class), `test/engine.test.ts` (9 tree-level: every status, fail-closed apply, conflict side-files, LWW baselines), `test/e2e.test.ts` (6: fixture conflict structure, resolution mechanics, merged 22/22 green, both LWW reds, CLI spawn e2e with resolutions), `test/verifier.test.ts` (3: sabotage rejected, bad command fails, unclean report rejected pre-command), `test/conversations.test.ts` (6: documented NDJSON shapes, malformed-line surfacing, digest, injection prompt), `test/boat-wire.test.ts` (17: argv builders match the CLI reference, ALL MEASURED wire shapes pinned (exec/files-ls/get/put/snapshot-latest/pull/info), the B-1 wait-until-completed logic on a mocked poller including the timeout guard, GATE refuses on the real captured blocked output / passes on canStart, forkSandbox .id parsing). Fixture drill classes: 3 shared files with two-sided different-hunk edits, add/add, delete-vs-edit, identical binary change, 5+ non-overlapping adds.
 
 ## 6. Doc pages used (all read 2026-12-17/18 via https://r.jina.ai/)
 
@@ -187,8 +180,8 @@ Test coverage map: `test/diff3.test.ts` (13 line-level cases: every clean and co
 
 ## 7. Open risks
 
-1. **Wire formats unverified** (FS-1..FS-5): the BoatStore parsers accept both plausible shapes and are unit-tested, but the live spike must pin them. Contained: all parsing is isolated in boat-store.ts pure helpers.
-2. **Fork-of-running gap** (B-1): if the 60s background-snapshot gap is wider than documented under load, base fidelity breaks in ways diff3 cannot see. Mitigated by the exact-snapshot rule; must be proven by B-1.
+1. ~~Wire formats unverified~~ RESOLVED 2026-12-22: measured and pinned by unit tests (`test/boat-wire.test.ts`); `snapshot tree` 500 bug found and routed around.
+2. ~~Fork-of-running gap~~ MEASURED 2026-12-22: gap real (~90s write present, <5s missing); the sharper finding is the pending-stop data-loss window (~12s), now enforced as a wait in code (`ensureStoppedWithCompletedSnapshot`). Residual risk: the `info` polling shape is tolerant-parsed (top-level or nested fields) — one live `boat info --json` capture would pin it fully.
 3. **Verifier authority**: `npm test` inside the merged sandbox only proves what the tests cover. The report JSON (every file, every decision) is the audit trail; it is designed to be diffable/reviewable.
 4. **Harness-session divergence**: two conversations resumed on the same merged machine can both write files — the same race any two-agent workflow has. Out of scope for the merge primitive; the reconciler's prompt tells the new conversation to run the tests first for exactly this reason.
 5. **node:test nested-run hazard**: documented in §2.4; the verifier strips NODE_TEST_CONTEXT. Any other env-dependent verifier hazard would produce fake green — the defense is the separate-process exit code plus the rejection drills (E-4).

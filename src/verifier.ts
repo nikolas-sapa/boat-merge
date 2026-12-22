@@ -8,7 +8,8 @@
 import { spawn } from "node:child_process";
 
 import type { VerificationResult } from "./types.js";
-import { boatExecArgs } from "./boat-store.js";
+import { boatExecArgs } from "./wire-args.js";
+import { parseBoatExec } from "./boat-store.js";
 
 export type VerifyOptions = {
   cwd: string;
@@ -60,12 +61,12 @@ export async function runLocalVerification(opts: VerifyOptions): Promise<Verific
 }
 
 /**
- * Boat-side verification (NOT EXECUTED while the account is blocked).
- * Runs the command in the merged fork via `boat exec` and judges by exit
- * code, exactly like runLocalVerification. `boat exec` exits with the
- * command's exit code (docs /cli-reference#boat-exec-id-command-: the CLI
- * surfaces the sandbox command's status; verify the exact --json exit-code
- * field in the live spike, item V-1).
+ * Boat-side verification. MEASURED (V-1 RESOLVED, 2026-12-22): `boat exec
+ * <id> --json` prints ONE JSON object whose `exitCode` is authoritative —
+ * {commandId, cwd, exitCode, finishedAt, launcherFailed, oomKilled, signal,
+ * startedAt, stderr, stderrTruncated, stdout, stdoutTruncated, success,
+ * timedOut}. Judgment: exitCode 0 && success -> pass; timedOut / oomKilled /
+ * launcherFailed -> rejected; anything else -> fail.
  */
 export async function runBoatVerification(
   sandboxId: string,
@@ -77,32 +78,52 @@ export async function runBoatVerification(
   const { execFile } = await import("node:child_process");
   const { promisify } = await import("node:util");
   const execFileP = promisify(execFile);
-  let outputTail = "";
   try {
     const { stdout } = await execFileP(opts.boatBin ?? "boat", args, {
-      timeout: (opts.timeoutMs ?? 660_000),
+      timeout: opts.timeoutMs ?? 660_000,
       maxBuffer: 64 * 1024 * 1024,
     });
-    outputTail = stdout.slice(-4000);
-    // Live-spike item V-1: with --json, `boat exec` prints a JSON object that
-    // includes the command's exit status; parse it instead of relying on the
-    // CLI process exit code once verified.
+    const r = parseBoatExec(stdout);
+    const outputTail = (r.stdout + "\n" + r.stderr).slice(-4000);
+    if (r.exitCode === 0 && r.success) {
+      return {
+        verdict: "pass",
+        reason: "tests-passed",
+        command: opts.command,
+        exitCode: r.exitCode,
+        outputTail,
+        durationMs: Date.now() - started,
+        target: `sandbox:${sandboxId}`,
+      };
+    }
+    if (r.timedOut || r.oomKilled || r.launcherFailed) {
+      return {
+        verdict: "rejected",
+        reason: r.timedOut ? "verification-timeout" : r.oomKilled ? "oom-killed" : "launcher-failed",
+        command: opts.command,
+        exitCode: r.exitCode,
+        outputTail,
+        durationMs: Date.now() - started,
+        target: `sandbox:${sandboxId}`,
+      };
+    }
     return {
-      verdict: "pass",
-      reason: "tests-passed",
+      verdict: "fail",
+      reason: "tests-failed",
       command: opts.command,
-      exitCode: 0,
+      exitCode: r.exitCode,
       outputTail,
       durationMs: Date.now() - started,
       target: `sandbox:${sandboxId}`,
     };
   } catch (err) {
+    // CLI-level failure (no JSON, transport, auth): a rejection, never a pass.
     const e = err as { code?: unknown; stdout?: string; stderr?: string; killed?: boolean };
     const exitCode = typeof e.code === "number" ? e.code : null;
     const timedOut = e.killed === true;
     return {
-      verdict: timedOut ? "rejected" : "fail",
-      reason: timedOut ? "verification-timeout" : "tests-failed",
+      verdict: "rejected",
+      reason: timedOut ? "verification-timeout" : "exec-failed",
       command: opts.command,
       exitCode,
       outputTail: ((e.stdout ?? "") + (e.stderr ?? "")).slice(-4000),

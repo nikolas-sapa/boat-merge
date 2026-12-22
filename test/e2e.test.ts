@@ -19,8 +19,7 @@ import { fileURLToPath } from "node:url";
 
 import { computeMerge, applyMerge, resolveConflicts } from "../src/engine.js";
 import { LocalFsStore } from "../src/store.js";
-import { runLocalVerification, gateMerge } from "../src/verifier.js";
-import type { MergeReport } from "../src/types.js";
+import { runLocalVerification } from "../src/verifier.js";
 
 const fixtureRoot = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "test", "fixtures", "app");
 
