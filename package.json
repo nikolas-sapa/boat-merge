@@ -6,7 +6,7 @@
   "description": "The missing half of fork: three-way merge of diverged Boat sandbox snapshots, with conversation reconciliation and clean-fork verification",
   "scripts": {
     "build": "node scripts/clean-dist.mjs && tsc",
-    "test": "npm run build && node --test dist/test/",
+    "test": "npm run build && node --test dist/test/*.test.js",
     "typecheck": "tsc --noEmit",
     "merge": "node dist/src/cli.js"
   },
