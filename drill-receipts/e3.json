@@ -1,0 +1,16 @@
+{
+  "drill": "E3",
+  "mergedId": "bx_xhe2ntuw",
+  "branchA": "bx_duvkqv6d",
+  "branchB": "bx_xa3caa4f",
+  "digestA": {
+    "turns": 0,
+    "tools": [],
+    "testStatus": "unknown"
+  },
+  "digestB": {
+    "turns": 0,
+    "tools": [],
+    "testStatus": "unknown"
+  }
+}

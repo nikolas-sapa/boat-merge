@@ -1,0 +1,12 @@
+{
+  "drill": "E2",
+  "startedAt": "2026-12-24T15:45:42.810Z",
+  "conflicts": [
+    {
+      "path": "src/config.ts",
+      "kind": "modify-modify",
+      "hunks": 1
+    }
+  ],
+  "clean": false
+}

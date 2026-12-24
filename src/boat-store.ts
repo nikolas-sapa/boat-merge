@@ -52,6 +52,7 @@
 import { execFile } from "node:child_process";
 import { mkdtemp, readFile as fsReadFile, writeFile as fsWriteFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
+import * as path2 from "node:path";
 import { join } from "node:path";
 import { promisify } from "node:util";
 
@@ -192,6 +193,21 @@ export function parseBoatExec(out: string): BoatExecResult {
   const r = jsonOut<BoatExecResult>(out);
   if (typeof r.exitCode !== "number") {
     throw new Error(`boat exec --json: exitCode missing or not a number (measured authoritative field)`);
+  }
+  return r;
+}
+
+export interface BoatLsResult {
+  files: BoatFilesLsEntry[];
+  path: string;
+  success: boolean;
+  truncated: boolean;
+}
+
+export function parseBoatLsResult(out: string): BoatLsResult {
+  const r = jsonOut<BoatLsResult>(out);
+  if (r.truncated) {
+    throw new Error(`boat files ls reported truncated=true for ${r.path} — listing incomplete; refusing to merge on a partial tree`);
   }
   return r;
 }
@@ -343,10 +359,29 @@ export class BoatSandboxStore implements SnapshotStore {
     this.meta = { kind: "boat", label: `sandbox:${sandboxId}` };
   }
 
-  /** `boat files ls <id> <dir> --json` — measured shape (FS-5). Regular files only. */
+  /**
+   * MEASURED live (2026-12-24): `boat files ls` is SINGLE-LEVEL — no
+   * recursive flag exists. So this walks breadth-first: ls each directory
+   * entry until exhaustion. Regular files only; refuses truncated listings
+   * (never merge on a partial tree).
+   */
   async listFiles(): Promise<StoreFile[]> {
-    const out = await runBoat({ bin: this.boatBin, args: boatFilesLsArgs(this.sandboxId, this.remoteRoot) }, this.timeoutMs);
-    return parseBoatFilesLs(out);
+    const out: StoreFile[] = [];
+    const queue: string[] = [this.remoteRoot];
+    while (queue.length > 0) {
+      const dir = queue.shift()!;
+      const res = await runBoat({ bin: this.boatBin, args: boatFilesLsArgs(this.sandboxId, dir) }, this.timeoutMs);
+      const r = parseBoatLsResult(res);
+      for (const e of r.files) {
+        if (e.isDir) {
+          queue.push(e.path);
+        } else if (!e.isSymlink) {
+          out.push({ path: normalizePath(e.path), size: e.size });
+        }
+      }
+    }
+    out.sort((x, y) => x.path.localeCompare(y.path));
+    return out;
   }
 
   /**
@@ -362,8 +397,11 @@ export class BoatSandboxStore implements SnapshotStore {
         { bin: this.boatBin, args: boatFilesGetArgs(this.sandboxId, this.remote(path)), cwd: stage },
         this.timeoutMs,
       );
-      const meta = parseBoatFilesGetMeta(out);
-      const data = await fsReadFile(meta.local);
+const meta = parseBoatFilesGetMeta(out);
+      // MEASURED (2026-12-24): `local` is RELATIVE to the process cwd when the
+      // CLI writes it (e.g. "echo.ts"); resolve it against the staging dir.
+      const localPath = path2.isAbsolute(meta.local) ? meta.local : join(stage, meta.local);
+      const data = await fsReadFile(localPath);
       if (meta.bytes !== data.length) {
         throw new Error(
           `files get size mismatch for ${path}: metadata says ${meta.bytes} bytes, local file has ${data.length}`,
@@ -428,14 +466,21 @@ export async function pullBaseStore(
   return new LocalFsStore(root, `snapshot:${snap.id}`);
 }
 
-/** `boat fork <id> --ttl N --json --wait` — the recipe documents `.id` on the JSON output. */
+/** Parse the last JSON line of an NDJSON/lines output (new/fork emit event lines). */
+export function parseLastJsonLine<T>(out: string): T {
+  const lines = out.trim().split("\n").filter((l) => l.trim().startsWith("{"));
+  if (lines.length === 0) throw new Error(`no JSON line in output: ${out.slice(0, 200)}`);
+  return JSON.parse(lines[lines.length - 1]!) as T;
+}
+
+/** `boat fork <id> --ttl N --json --wait` — NDJSON event lines; id on the final line (recipe + measured 2026-12-24). */
 export async function forkSandbox(
   sourceSandboxId: string,
   opts: { ttlSecs?: number; boatBin?: string } = {},
 ): Promise<string> {
   const bin = opts.boatBin ?? "boat";
   const out = await runBoat({ bin, args: boatForkArgs(sourceSandboxId, opts.ttlSecs ?? 600) }, 300_000);
-  const obj = jsonOut<{ id?: string; sandboxId?: string }>(out);
+  const obj = parseLastJsonLine<{ id?: string; sandboxId?: string }>(out);
   const id = obj.id ?? obj.sandboxId;
   if (!id) throw new Error(`fork --json: no id in output: ${out.slice(0, 200)}`);
   return id;

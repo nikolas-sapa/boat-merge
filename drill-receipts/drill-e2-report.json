@@ -1,0 +1,226 @@
+{
+  "at": "2026-12-24T15:52:36.737Z",
+  "base": {
+    "kind": "local",
+    "label": "snapshot:31762a53-91c7-4d47-9539-500740ea1304"
+  },
+  "a": {
+    "kind": "boat",
+    "label": "sandbox:bx_czct2z7d"
+  },
+  "b": {
+    "kind": "boat",
+    "label": "sandbox:bx_c7z8hp9q"
+  },
+  "policy": "diff3",
+  "files": [
+    {
+      "path": "README.md",
+      "status": "unchanged",
+      "action": "keep-base"
+    },
+    {
+      "path": "assets/banner.bin",
+      "status": "unchanged",
+      "action": "keep-base"
+    },
+    {
+      "path": "package.json",
+      "status": "unchanged",
+      "action": "keep-base"
+    },
+    {
+      "path": "src/config.ts",
+      "status": "modified-both",
+      "action": "conflict",
+      "conflicts": [
+        {
+          "path": "src/config.ts",
+          "kind": "modify-modify",
+          "baseSha": "90d585c8-1a4",
+          "aSha": "3f73f87b-1a4",
+          "bSha": "7374911e-1a4",
+          "hunks": [
+            {
+              "baseStart": 15,
+              "baseEnd": 16,
+              "aStart": 15,
+              "aEnd": 16,
+              "bStart": 15,
+              "bEnd": 16,
+              "baseLines": [
+                "    precision: 2,"
+              ],
+              "aLines": [
+                "    precision: 3,"
+              ],
+              "bLines": [
+                "    precision: 4,"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "path": "src/legacy/legacy-format.ts",
+      "status": "unchanged",
+      "action": "keep-base"
+    },
+    {
+      "path": "src/pipeline.ts",
+      "status": "unchanged",
+      "action": "keep-base"
+    },
+    {
+      "path": "src/stats/index.ts",
+      "status": "deleted-a",
+      "action": "delete"
+    },
+    {
+      "path": "src/stats/mean.ts",
+      "status": "unchanged",
+      "action": "keep-base"
+    },
+    {
+      "path": "src/stats/median.ts",
+      "status": "unchanged",
+      "action": "keep-base"
+    },
+    {
+      "path": "src/stats/mode.ts",
+      "status": "unchanged",
+      "action": "keep-base"
+    },
+    {
+      "path": "src/stats/range.ts",
+      "status": "unchanged",
+      "action": "keep-base"
+    },
+    {
+      "path": "src/stats/stddev.ts",
+      "status": "unchanged",
+      "action": "keep-base"
+    },
+    {
+      "path": "src/stats/variance.ts",
+      "status": "unchanged",
+      "action": "keep-base"
+    },
+    {
+      "path": "src/text/count.ts",
+      "status": "unchanged",
+      "action": "keep-base"
+    },
+    {
+      "path": "src/text/index.ts",
+      "status": "unchanged",
+      "action": "keep-base"
+    },
+    {
+      "path": "src/text/slug.ts",
+      "status": "unchanged",
+      "action": "keep-base"
+    },
+    {
+      "path": "src/text/truncate.ts",
+      "status": "unchanged",
+      "action": "keep-base"
+    },
+    {
+      "path": "src/text/words.ts",
+      "status": "unchanged",
+      "action": "keep-base"
+    },
+    {
+      "path": "src/text/wrap.ts",
+      "status": "unchanged",
+      "action": "keep-base"
+    },
+    {
+      "path": "src/util/clamp.ts",
+      "status": "unchanged",
+      "action": "keep-base"
+    },
+    {
+      "path": "src/util/deep-clone.ts",
+      "status": "unchanged",
+      "action": "keep-base"
+    },
+    {
+      "path": "src/util/index.ts",
+      "status": "unchanged",
+      "action": "keep-base"
+    },
+    {
+      "path": "src/util/is-object.ts",
+      "status": "unchanged",
+      "action": "keep-base"
+    },
+    {
+      "path": "src/util/sum.ts",
+      "status": "unchanged",
+      "action": "keep-base"
+    },
+    {
+      "path": "src/version.ts",
+      "status": "unchanged",
+      "action": "keep-base"
+    },
+    {
+      "path": "test/config.test.ts",
+      "status": "unchanged",
+      "action": "keep-base"
+    },
+    {
+      "path": "test/pipeline.test.ts",
+      "status": "unchanged",
+      "action": "keep-base"
+    },
+    {
+      "path": "test/stats.test.ts",
+      "status": "unchanged",
+      "action": "keep-base"
+    },
+    {
+      "path": "test/text.test.ts",
+      "status": "unchanged",
+      "action": "keep-base"
+    }
+  ],
+  "conflicts": [
+    {
+      "path": "src/config.ts",
+      "kind": "modify-modify",
+      "baseSha": "90d585c8-1a4",
+      "aSha": "3f73f87b-1a4",
+      "bSha": "7374911e-1a4",
+      "hunks": [
+        {
+          "baseStart": 15,
+          "baseEnd": 16,
+          "aStart": 15,
+          "aEnd": 16,
+          "bStart": 15,
+          "bEnd": 16,
+          "baseLines": [
+            "    precision: 2,"
+          ],
+          "aLines": [
+            "    precision: 3,"
+          ],
+          "bLines": [
+            "    precision: 4,"
+          ]
+        }
+      ]
+    }
+  ],
+  "summary": {
+    "files": 29,
+    "unchanged": 27,
+    "merged": 0,
+    "conflicts": 1,
+    "clean": false
+  }
+}

@@ -1,0 +1,191 @@
+{
+  "at": "2026-12-24T15:40:26.205Z",
+  "base": {
+    "kind": "local",
+    "label": "snapshot:137f2704-f9d4-4350-8bd3-cfbffcfe1c5e"
+  },
+  "a": {
+    "kind": "boat",
+    "label": "sandbox:bx_duvkqv6d"
+  },
+  "b": {
+    "kind": "boat",
+    "label": "sandbox:bx_xa3caa4f"
+  },
+  "policy": "diff3",
+  "files": [
+    {
+      "path": "README.md",
+      "status": "unchanged",
+      "action": "keep-base"
+    },
+    {
+      "path": "assets/banner.bin",
+      "status": "unchanged",
+      "action": "keep-base"
+    },
+    {
+      "path": "package.json",
+      "status": "unchanged",
+      "action": "keep-base"
+    },
+    {
+      "path": "src/config.ts",
+      "status": "unchanged",
+      "action": "keep-base"
+    },
+    {
+      "path": "src/legacy/legacy-format.ts",
+      "status": "unchanged",
+      "action": "keep-base"
+    },
+    {
+      "path": "src/pipeline.ts",
+      "status": "modified-both",
+      "action": "take-merged"
+    },
+    {
+      "path": "src/stats/index.ts",
+      "status": "unchanged",
+      "action": "keep-base"
+    },
+    {
+      "path": "src/stats/mean.ts",
+      "status": "unchanged",
+      "action": "keep-base"
+    },
+    {
+      "path": "src/stats/median.ts",
+      "status": "unchanged",
+      "action": "keep-base"
+    },
+    {
+      "path": "src/stats/mode.ts",
+      "status": "unchanged",
+      "action": "keep-base"
+    },
+    {
+      "path": "src/stats/range.ts",
+      "status": "unchanged",
+      "action": "keep-base"
+    },
+    {
+      "path": "src/stats/stddev.ts",
+      "status": "unchanged",
+      "action": "keep-base"
+    },
+    {
+      "path": "src/stats/variance.ts",
+      "status": "unchanged",
+      "action": "keep-base"
+    },
+    {
+      "path": "src/text/count.ts",
+      "status": "unchanged",
+      "action": "keep-base"
+    },
+    {
+      "path": "src/text/echo.ts",
+      "status": "added-b",
+      "action": "take-b"
+    },
+    {
+      "path": "src/text/index.ts",
+      "status": "unchanged",
+      "action": "keep-base"
+    },
+    {
+      "path": "src/text/shout.ts",
+      "status": "added-a",
+      "action": "take-a"
+    },
+    {
+      "path": "src/text/slug.ts",
+      "status": "unchanged",
+      "action": "keep-base"
+    },
+    {
+      "path": "src/text/truncate.ts",
+      "status": "unchanged",
+      "action": "keep-base"
+    },
+    {
+      "path": "src/text/words.ts",
+      "status": "unchanged",
+      "action": "keep-base"
+    },
+    {
+      "path": "src/text/wrap.ts",
+      "status": "unchanged",
+      "action": "keep-base"
+    },
+    {
+      "path": "src/util/clamp.ts",
+      "status": "unchanged",
+      "action": "keep-base"
+    },
+    {
+      "path": "src/util/deep-clone.ts",
+      "status": "unchanged",
+      "action": "keep-base"
+    },
+    {
+      "path": "src/util/index.ts",
+      "status": "unchanged",
+      "action": "keep-base"
+    },
+    {
+      "path": "src/util/is-object.ts",
+      "status": "unchanged",
+      "action": "keep-base"
+    },
+    {
+      "path": "src/util/sum.ts",
+      "status": "unchanged",
+      "action": "keep-base"
+    },
+    {
+      "path": "src/version.ts",
+      "status": "unchanged",
+      "action": "keep-base"
+    },
+    {
+      "path": "test/config.test.ts",
+      "status": "unchanged",
+      "action": "keep-base"
+    },
+    {
+      "path": "test/echo.test.ts",
+      "status": "added-b",
+      "action": "take-b"
+    },
+    {
+      "path": "test/pipeline.test.ts",
+      "status": "unchanged",
+      "action": "keep-base"
+    },
+    {
+      "path": "test/shout.test.ts",
+      "status": "added-a",
+      "action": "take-a"
+    },
+    {
+      "path": "test/stats.test.ts",
+      "status": "unchanged",
+      "action": "keep-base"
+    },
+    {
+      "path": "test/text.test.ts",
+      "status": "unchanged",
+      "action": "keep-base"
+    }
+  ],
+  "conflicts": [],
+  "summary": {
+    "files": 33,
+    "unchanged": 28,
+    "merged": 1,
+    "conflicts": 0,
+    "clean": true
+  }
+}

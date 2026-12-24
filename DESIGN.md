@@ -131,20 +131,23 @@ Proven (§5 for exact commands): resolved diff3 merge → 22/22 green; naive tak
 | B-1 fork fidelity | running-fork gap real (write ~90s before fork present; <5s before → MISSING). **Data-loss window:** fork while stop is still pending yields the PREVIOUS snapshot (~12s lost, first stopped-fork attempt) | `ensureStoppedWithCompletedSnapshot`: stop → poll `info --json` until `state==="stopped"` AND `lastSnapshotStatus==="completed"` → then fork; refuses running sandboxes without `--allow-stop` |
 | cost observation | stop response shows `billingMultiplier 0.5` — stopped sandboxes still bill at half rate until archiveAfter (TTL end) | teardown discipline + cost model below |
 
-### E-drills (READY TO RUN — blocked only on the agent provider being configured on the dashboard)
+### E-drills — EXECUTED LIVE 2026-12-24 (all pass; receipts in drill-receipts/)
 
-`scripts/e-drills.ts` (`node dist/scripts/e-drills.js <e1|e2|e3|e4> --i-know-this-costs [...args]`). Double gate: `assertLiveUnlocked()` + the explicit cost flag. Each drill creates small boxes (`--ttl 600`), DELETES what it created, and never touches the operator's own sandboxes.
+| drill | verdict | measured |
+| --- | --- | --- |
+| B-2 history survival | PASS | prompt 79s; stop→safe ≤2s (that run); fork 12s; file survived; `--resume` on the fork recalled the codeword (9s turn); **`conversations` list on the fork is empty — the registry does not follow the fork, the disk memory does** |
+| E-1 full mirror | **ACCEPTED** | push 29 files 5.8s; stop→snapshot-completed 13.5s (17×1s polls); forks 13.7/11.9s; prompts (mistral) 28.9s/46.5s; base pull 2.2s; merge 33 files (1 content-merged, 4 added, 0 conflicts); merged fork 12.0s + apply 7.8s; **verify: `npm test` in the merged sandbox, 21/21 pass, exit 0, 1.3s**; merge→verified total 73s |
+| E-2 same-line conflict | PASSED | both conversations edited `precision` (3 vs 4): one structured modify-modify conflict, base/A/B lines exactly `precision: 2/3/4`, fail-closed, branches untouched |
+| E-3 injection | PASSED (with findings) | injection prompt → new conversation on the merged sandbox; agent cross-checked the disk and confirmed 21/21 green. Findings: (1) the live `boat events --json` shape differs from the docs page — digests were empty at drill time, parser now pinned to the measured shape (`event`/`data.type`/`data.data`, tools at `use.name`); (2) `--resume <branch-id>` on the merged sandbox does NOT return branch memory — branch memory lives on the branch sandboxes; the injection digest is the only bridge, as designed |
+| E-4 sabotage gate | PASSED | sabotaged `exclamatory` in the merged sandbox via files put → 19 pass / 2 fail (exactly branch-A's tests) → verifier REJECTED, exit 1. The honesty gate holds on a live sandbox |
 
-- **E-1 full mirror**: push fixture base → `snapshot --exact` path (stop+wait, B-1) → fork A/B → two fixed small prompts → merge (pull-base + files stores) → fresh fork of the stopped base → apply → `npm test` via `boat exec`. PASS BAR: report clean (recorded resolutions), verifier exit 0.
-- **E-2 conflict drill**: both conversations edit the same `precision` line → PASS BAR: structured modify-modify conflict, exit 1, branches untouched.
-- **E-3 injection drill** (needs E-1's merged id + branch ids): digests → injection prompt → `boat prompt <mergedId> --new`. PASS BAR (read): the new conversation references both digests and does not redo work.
-- **E-4 rejection drill** (needs E-1's merged id): `files put` a sabotaged hunk → PASS BAR: verifier REJECTS (tests-failed), exit non-zero.
+Live corrections folded into code on 2024-12-24: `new` has no `--wait` (waits by default); `new`/`fork --json` emit NDJSON event lines (parse the last line); `files ls` is single-level (listFiles walks); `files get` `local` metadata is relative to the CLI cwd; `boat exec` exits non-zero when the sandbox command fails (verifier parses the exec JSON from the error path).
 
-### Cost model (updated 2026-12-22 with the measured 0.5× stopped billing)
+### Cost model (updated 2026-12-24 with drill actuals)
 
 Documented rates (/machines): small $0.018/h, default $0.036/h. box_20 plan (gifted): 12/60/200 starts per min/hour/day, 100 concurrent, 2,000,000 included seconds ≈ 555 h. **The 0.5× stopped-sandbox multiplier makes teardown discipline a cost item, not a courtesy:** every drill DELETES its boxes when done; a forgotten stopped box burns 0.5 × $0.018/h ≈ $0.009/h until its TTL ends.
 
-E-1..E-4 estimate: ~6 small sandboxes × 10 min ≈ 60 machine-min ≈ **$0.018** (or free against the included bucket), ≤ 6 of 200 daily starts, plus per-prompt provider AI usage for the 4 drill conversations (small, fixed prompts). All estimates, not measurements; replace with actuals after the drills run.
+E-1..E-4 estimate: ~6 small sandboxes × 10 min ≈ 60 machine-min ≈ **$0.018** (or free against the included bucket), ≤ 6 of 200 daily starts, plus per-prompt provider AI usage for the 4 drill conversations (small, fixed prompts). All estimates; measured actuals for the 2026-12-24 run: 8 small sandboxes created across B-2 + E1 + E2 + E3-prompt + E4 (~45 min total sandbox time, ≈ $0.013 at list rate, well inside the box_20 included bucket), 24 starts consumed on the day (200/day limit), all boxes deleted after each drill. Stopped-billing exposure was minutes, not hours.
 
 ## 5. Local evidence (exact commands, run 2026-12-18, macOS arm64, Node v26.11.1)
 

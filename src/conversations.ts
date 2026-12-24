@@ -57,8 +57,11 @@ const FILE_RE = /(?:[\w.-]+\/)*[\w-]+\.(?:ts|tsx|js|jsx|mjs|cjs|json|md|css|html
 
 function toolName(t: unknown): string | null {
   if (typeof t === "string") return t;
-  if (t && typeof t === "object" && typeof (t as { name?: unknown }).name === "string") {
-    return (t as { name: string }).name;
+  if (t && typeof t === "object") {
+    const o = t as { name?: unknown; use?: { name?: unknown } };
+    if (typeof o.name === "string") return o.name;
+    // MEASURED live shape (2026-12-24): tool entries are {use: {name, input, ...}, result: {...}}
+    if (o.use && typeof o.use === "object" && typeof o.use.name === "string") return o.use.name;
   }
   return null;
 }
@@ -82,6 +85,34 @@ export function parseEventsNdjson(text: string): { events: BoatEvent[]; streamLi
     // The stream wraps events in {type:"event", event:{...}}; the poll API
     // (GET /events) returns bare event objects. Accept both.
     const o = obj as Record<string, unknown>;
+    // MEASURED live (2026-12-24, `boat events <id> --json`): lines are
+    // {event: "chat"|"queued"|"text_delta"|..., data: {type, data: {...}, conversationId, timestamp}}
+    // — the event kind lives at data.type, the payload at data.data. Normalize
+    // this shape into BoatEvent before classification.
+    const outer = o.event;
+    const d0 = o.data;
+    if (typeof outer === "string" && d0 && typeof d0 === "object" && typeof (d0 as { type?: unknown }).type === "string") {
+      const dd = d0 as { type: string; data?: Record<string, unknown>; conversationId?: string; promptId?: string; timestamp?: number; text?: string };
+      if (dd.type === "text_delta") {
+        // transport line, not an event
+      } else if (STREAM_LINE_TYPES.has(dd.type)) {
+        // done/error/etc: not events
+      } else {
+        const inner = (dd.data ?? {}) as { content?: string; prompt?: string; status?: string; tools?: unknown };
+        events.push({
+          id: typeof dd.timestamp === "number" ? String(dd.timestamp) : undefined,
+          timestamp: typeof dd.timestamp === "number" ? new Date(dd.timestamp).toISOString() : undefined,
+          type: dd.type,
+          conversationId: dd.conversationId,
+          data: {
+            content: inner.content ?? inner.prompt,
+            status: inner.status,
+            tools: inner.tools,
+          },
+        });
+      }
+      continue;
+    }
     if (o.type === "event" && o.event && typeof o.event === "object") {
       events.push(o.event as BoatEvent);
     } else if (typeof o.type === "string" && STREAM_LINE_TYPES.has(o.type)) {
@@ -143,7 +174,7 @@ export function digestConversation(events: BoatEvent[], fallbackId = "unknown"):
   // Test status: honest keyword heuristic over agent text. Not a verdict.
   const tail = responses.slice(-3).join("\n").toLowerCase();
   const testStatus: ConversationDigest["testStatus"] =
-    /\b\d+\s+(passed|passing)\b|\ball tests pass|\btests? (?:are )?green\b/.test(tail)
+    /\b\d+\s+(passed|passing)\b|\ball tests pass|\b\d+\s+tests?\s+pass\b|\btests? (?:are )?green\b/.test(tail)
       ? "pass"
       : /\b\d+\s+failing\b|\btests? fail|\btest.*failed\b/.test(tail)
         ? "fail"

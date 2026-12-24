@@ -1,0 +1,40 @@
+{
+  "startedAt": "2026-12-24T15:39:34.258Z",
+  "pullBaseMs": 2210,
+  "listFilesMs": 6654,
+  "counts": {
+    "a": 31,
+    "b": 31
+  },
+  "addedFiles": [
+    "A:src/text/shout.ts",
+    "A:test/shout.test.ts",
+    "B:src/text/echo.ts",
+    "B:test/echo.test.ts"
+  ],
+  "merge": {
+    "files": 33,
+    "unchanged": 28,
+    "merged": 1,
+    "conflicts": 0,
+    "clean": true
+  },
+  "conflicts": [],
+  "mergedFiles": [
+    "src/pipeline.ts"
+  ],
+  "forkMergedMs": 12030,
+  "mergedId": "bx_xhe2ntuw",
+  "applyMs": 7836,
+  "applied": {
+    "applied": 5,
+    "conflicts": 0
+  },
+  "verify": {
+    "verdict": "pass",
+    "reason": "tests-passed",
+    "exitCode": 0,
+    "ms": 1261
+  },
+  "totalMs": 73070
+}

@@ -116,16 +116,48 @@ export async function runBoatVerification(
       durationMs: Date.now() - started,
       target: `sandbox:${sandboxId}`,
     };
-  } catch (err) {
-    // CLI-level failure (no JSON, transport, auth): a rejection, never a pass.
+  } catch (err: unknown) {
+    // MEASURED (2026-12-24): boat exits non-zero when the sandbox command
+    // fails, so a failing test suite lands HERE, with the measured exec JSON
+    // in e.stdout. Parse it and judge honestly — a failing suite is "fail",
+    // not "exec-failed".
     const e = err as { code?: unknown; stdout?: string; stderr?: string; killed?: boolean };
-    const exitCode = typeof e.code === "number" ? e.code : null;
-    const timedOut = e.killed === true;
+    if (e.killed) {
+      return {
+        verdict: "rejected",
+        reason: "verification-timeout",
+        command: opts.command,
+        exitCode: typeof e.code === "number" ? e.code : null,
+        outputTail: ((e.stdout ?? "") + (e.stderr ?? "")).slice(-4000),
+        durationMs: Date.now() - started,
+        target: `sandbox:${sandboxId}`,
+      };
+    }
+    const stdout = e.stdout ?? "";
+    if (stdout.includes("{") && stdout.includes("exitCode")) {
+      try {
+        const r = parseBoatExec(stdout);
+        const tail = (r.stdout + "\n" + r.stderr).slice(-4000);
+        if (r.exitCode === 0 && r.success) {
+          return { verdict: "pass", reason: "tests-passed", command: opts.command, exitCode: r.exitCode, outputTail: tail, durationMs: Date.now() - started, target: `sandbox:${sandboxId}` };
+        }
+        if (r.timedOut || r.oomKilled || r.launcherFailed) {
+          return {
+            verdict: "rejected",
+            reason: r.timedOut ? "verification-timeout" : r.oomKilled ? "oom-killed" : "launcher-failed",
+            command: opts.command, exitCode: r.exitCode, outputTail: tail, durationMs: Date.now() - started, target: `sandbox:${sandboxId}`,
+          };
+        }
+        return { verdict: "fail", reason: "tests-failed", command: opts.command, exitCode: r.exitCode, outputTail: tail, durationMs: Date.now() - started, target: `sandbox:${sandboxId}` };
+      } catch {
+        // fall through to the generic rejection below
+      }
+    }
     return {
       verdict: "rejected",
-      reason: timedOut ? "verification-timeout" : "exec-failed",
+      reason: "exec-failed",
       command: opts.command,
-      exitCode,
+      exitCode: typeof e.code === "number" ? e.code : null,
       outputTail: ((e.stdout ?? "") + (e.stderr ?? "")).slice(-4000),
       durationMs: Date.now() - started,
       target: `sandbox:${sandboxId}`,

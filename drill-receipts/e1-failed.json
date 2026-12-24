@@ -1,0 +1,40 @@
+{
+  "drill": "E1",
+  "startedAt": "2026-12-24T15:24:31.544Z",
+  "newBase": {
+    "ms": 3676
+  },
+  "pushFixture": {
+    "ms": 6592
+  },
+  "pushedFileCount": 29,
+  "stopAndAwaitSnapshot": {
+    "ms": 13511
+  },
+  "stopWait": {
+    "state": "stopped",
+    "lastSnapshotStatus": "completed",
+    "polls": 11,
+    "stoppedNow": true
+  },
+  "forkA": {
+    "ms": 13717
+  },
+  "forkB": {
+    "ms": 11944
+  },
+  "promptA": {
+    "ms": 28904
+  },
+  "promptB": {
+    "ms": 46515
+  },
+  "pullBaseStore": {
+    "ms": 3768
+  },
+  "branchFileCounts": {
+    "a": 31,
+    "b": 31
+  },
+  "error": "internal: impossible combination for src/text/echo.ts"
+}

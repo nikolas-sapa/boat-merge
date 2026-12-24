@@ -112,3 +112,25 @@ test("buildInjectionPrompt: contains both digests, merge numbers, and the honest
   assert.match(prompt, /Conflicts: 0/);
   assert.match(prompt, /keyword heuristic, not a verdict/);
 });
+
+// MEASURED live shape (2026-12-24, `boat events <id> --json`): outer "event"
+// field, kind at data.type, payload at data.data — different from the docs
+// page's stream shape. Pinned here with the real structure from bx_duvkqv6d.
+const MEASURED_LIVE_EVENTS = [
+  JSON.stringify({ data: { conversationId: "c1", id: "qp-1", timestamp: 1798125330728, type: "prompt", data: { is_reverted: false, prompt: "add exclamatory", status: "finished" } }, event: "chat" }),
+  JSON.stringify({ data: { conversationId: "c1", id: "qp-2", timestamp: 1798125331000, type: "response", data: { content: "I'll look at the project first." } }, event: "chat" }),
+  JSON.stringify({ data: { conversationId: "c1", id: "qp-3", timestamp: 1798125331100, type: "response", data: { tools: [{ use: { id: "e1", name: "Bash", input: { command: "ls" }, type: "tool_use" } }, { use: { id: "e2", name: "Edit", input: {}, type: "tool_use" } }] } }, event: "chat" }),
+  JSON.stringify({ data: { conversationId: "c1", id: "qp-4", timestamp: 1798125331200, type: "response", data: { content: "All 21 tests pass." } }, event: "chat" }),
+  JSON.stringify({ event: "text_delta", data: { text: "delta" } }),
+].join("\n");
+
+test("MEASURED live shape (2026-12-24): event/chat wrapper, use.name tools, prompt payload", () => {
+  const d = digestBranchNdjson(MEASURED_LIVE_EVENTS, "A");
+  assert.equal(d.conversationId, "c1");
+  assert.equal(d.responses.length, 2);
+  assert.equal(d.prompts.length, 1);
+  assert.equal(d.attempted, "add exclamatory"); // prompt text rides data.prompt
+  assert.equal(d.toolCalls.find((t) => t.name === "Bash")?.count, 1);
+  assert.equal(d.toolCalls.find((t) => t.name === "Edit")?.count, 1);
+  assert.equal(d.testStatus, "pass");
+});

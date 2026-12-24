@@ -1,0 +1,12 @@
+{
+  "drill": "E4",
+  "mergedSandbox": "bx_xhe2ntuw",
+  "sabotage": "exclamatory returns without !",
+  "verifier": {
+    "verdict": "rejected",
+    "reason": "exec-failed",
+    "exitCode": 1,
+    "ms": 1333
+  },
+  "outputTail": "ertionError [ERR_ASSERTION]: Expected values to be strictly equal:\\n  \\n  'HEY' !== 'HEY!'\\n  \\n      at TestContext.<anonymous> (file:///home/user/app/test/shout.test.ts:12:10)\\n      at Test.runInAsyncScope (node:async_hooks:227:14)\\n      at Test.run (node:internal/test_runner/test:1402:25)\\n      at Test.processPendingSubtests (node:internal/test_runner/test:974:18)\\n      at Test.postRun (node:internal/test_runner/test:1542:19)\\n      at Test.run (node:internal/test_runner/test:1467:12)\\n      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3) {\\n    generatedMessage: true,\\n    code: 'ERR_ASSERTION',\\n    actual: 'HEY',\\n    expected: 'HEY!',\\n    operator: 'strictEqual',\\n    diff: 'simple'\\n  }\\n\",\"stdoutTruncated\":false,\"success\":false,\"timedOut\":false}\n"
+}
