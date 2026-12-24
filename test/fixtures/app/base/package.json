@@ -5,7 +5,7 @@
   "type": "module",
   "description": "Fixture project for boat-merge: a small TypeScript stats/text library. Executed with Node's native type stripping - no build step.",
   "scripts": {
-    "test": "node --test test/"
+    "test": "node --test test/*.test.ts"
   },
   "license": "MIT"
 }
