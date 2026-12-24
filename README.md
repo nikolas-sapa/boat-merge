@@ -1,5 +1,7 @@
 # boat-merge
 
+[![CI](https://github.com/nikolas-sapa/boat-merge/actions/workflows/ci.yml/badge.svg)](https://github.com/nikolas-sapa/boat-merge/actions/workflows/ci.yml)
+
 **Boat ships fork for sandboxes. Nobody ships merge. This is the missing half.**
 
 `boat fork` copies a sandbox so two agents can diverge from one machine ([fork docs](https://docs.boat.dev/snapshots/resume-and-fork)). But when both branches did real work, there is no way back to ONE machine. boat-merge takes the base snapshot and the two fork trees, computes a real three-way merge (content-level diff3 for text, structured conflicts for the rest), writes the result into a **fresh fork of the base**, injects a digest of both branches' conversations into a new conversation, and — the part that makes it trustworthy — **runs the merged tree's own test suite and REJECTS the merge if the tests fail**. No self-reported success anywhere.
@@ -90,7 +92,7 @@ src/wire-args.ts      argv builders for every measured CLI call
 src/verifier.ts       local + boat verifiers; reject on test failure, no self-report
 src/conversations.ts  events NDJSON parse -> per-branch digest -> injection prompt
 src/cli.ts            `merge` (local) and `boat-merge` (live, gated)
-test/                 46 tests: engine units, fixture e2e, verifier rejection, events, gate
+test/                 55 tests: engine units, diff3, fixture e2e, verifier rejection, wire formats, events, gate
 test/fixtures/app/    the fixture: base + branch A + branch B, 20+ file TS project
 scripts/lww-proof.ts  prints the green/red table
 scripts/e-drills.ts   E-1..E-4 live drills, ready to run (double-gated, deletes its own boxes)
